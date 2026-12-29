@@ -1,0 +1,780 @@
+(() => {
+  /* 🧰️framework/🛍️products/💻️os/🔨️modules/🧑‍💻dev/🚚️distribution/🌐️static-site/🧬️schema/🔣️.json */
+  var __️_default = {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    $id: "https://semio-tech.com/schema/dev-distribution/static-site",
+    definitions: {
+      Text: { type: "object", additionalProperties: false, required: ["en", "de"], properties: { en: { type: "string", minLength: 1 }, de: { type: "string", minLength: 1 } } },
+      BuildInputPath: {
+        type: "string",
+        pattern: "^(?!\\.git(?:/|$))(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\:\\x00-\\x1f]+(?:/[^/\\\\:\\x00-\\x1f]+)*$"
+      },
+      BuildInput: {
+        anyOf: [
+          { $ref: "#/definitions/BuildInputPath" },
+          { type: "array", minItems: 2, uniqueItems: true, items: { $ref: "#/definitions/BuildInputPath" } }
+        ]
+      },
+      LoadClass: { enum: ["startup", "on-demand"] },
+      SplitFile: {
+        type: "object",
+        additionalProperties: false,
+        required: ["path", "type", "bytes", "sha256", "parts", "load"],
+        properties: {
+          path: { type: "string", minLength: 1 },
+          type: { type: "string", minLength: 1 },
+          encoding: { const: "identity" },
+          bytes: { type: "integer", minimum: 0 },
+          sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+          load: { $ref: "#/definitions/LoadClass" },
+          parts: { type: "array", items: { type: "object", additionalProperties: false, required: ["path", "bytes"], properties: { path: { type: "string", minLength: 1 }, bytes: { type: "integer", minimum: 1, maximum: 20971520 } } } }
+        }
+      },
+      Site: {
+        type: "object",
+        additionalProperties: false,
+        required: ["host", "panes", "name", "title", "description", "image", "imageAlt"],
+        properties: {
+          host: { type: "string", pattern: "^[a-z0-9-]+(\\.[a-z0-9-]+)+$" },
+          documentStorage: { const: "application", description: "Use the application's document storage. The site supplies only packed asset routes." },
+          versioned: {
+            type: "object",
+            additionalProperties: false,
+            required: ["stableRoots"],
+            properties: {
+              stableRoots: {
+                type: "array",
+                uniqueItems: true,
+                items: { type: "string", pattern: '^(?![ .])(?!.*[ .]$)[^/\\\\:<>"|?*\\x00-\\x1f]+$(?![\\s\\S])' },
+                description: "Root directories kept at their original URLs across releases, except for declared releaseRoots."
+              },
+              releaseRoots: {
+                type: "array",
+                uniqueItems: true,
+                items: { type: "string", pattern: "^(?!\\.git(?:/|$))(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\:\\x00-\\x1f]+(?:/[^/\\\\:\\x00-\\x1f]+)+$" },
+                description: "Nested directories within a stableRoot whose new bytes are stored under the immutable release URL."
+              }
+            }
+          },
+          name: { type: "string", minLength: 1 },
+          panes: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", minLength: 1 } },
+          title: { $ref: "#/definitions/Text" },
+          description: { $ref: "#/definitions/Text" },
+          image: { type: "string", minLength: 1 },
+          engines: { type: "array", uniqueItems: true, items: { enum: ["surface", "editor", "puzzle", "flow", "graph"] } },
+          startupRoots: { type: "array", minItems: 1, uniqueItems: true, items: { $ref: "#/definitions/BuildInputPath" }, description: "Program roots whose Wasm cores are needed at startup." },
+          onDemandRoots: { type: "array", uniqueItems: true, items: { $ref: "#/definitions/BuildInputPath" }, description: "Program roots whose large Wasm cores are packed for on-demand loading instead of startup." },
+          packages: { type: "array", uniqueItems: true, items: { type: "string", minLength: 1 } },
+          omit: { type: "array", uniqueItems: true, items: { type: "string", pattern: "^(?:[^*]+/|\\*\\.[a-z0-9]+)$" }, description: "Folders (ending in /) and *.suffix files of the build this site never requests." },
+          requiredApps: { type: "array", minItems: 1, uniqueItems: true, items: { type: "object", additionalProperties: false, required: ["descriptor", "app"], properties: { descriptor: { $ref: "#/definitions/BuildInputPath" }, app: { type: "string", minLength: 1 } } } },
+          requiredFiles: { type: "array", minItems: 1, uniqueItems: true, items: { $ref: "#/definitions/BuildInput" }, description: "Nonempty regular files required before packing. An array names alternatives for one file." },
+          imageAlt: { $ref: "#/definitions/Text" }
+        }
+      },
+      Sites: { type: "object", additionalProperties: { $ref: "#/definitions/Site" } },
+      Rules: {
+        type: "object",
+        additionalProperties: false,
+        required: ["maximumFileBytes", "maximumTotalBytes", "maximumPathUnits", "receipt", "skippedNames", "skippedSuffixes", "forbidden"],
+        properties: {
+          maximumFileBytes: { type: "integer" },
+          maximumTotalBytes: { type: "integer" },
+          maximumPathUnits: { type: "integer" },
+          receipt: { type: "string" },
+          skippedNames: { type: "array", items: { type: "string" } },
+          skippedSuffixes: { type: "array", items: { type: "string" } },
+          forbidden: { type: "array", items: { type: "object", additionalProperties: false, required: ["kind", "pattern"], properties: { kind: { type: "string" }, pattern: { type: "string" } } } }
+        }
+      },
+      Receipt: {
+        type: "object",
+        additionalProperties: false,
+        required: ["version", "host", "files"],
+        properties: {
+          version: { const: 1 },
+          host: { type: "string" },
+          release: { type: "string", maxLength: 12, pattern: "^[0-9a-f]{12}$" },
+          deployedRelease: { type: "string", maxLength: 12, pattern: "^[0-9a-f]{12}$" },
+          files: { type: "array", items: { type: "object", additionalProperties: false, required: ["path", "bytes", "sha256"], properties: { path: { type: "string", pattern: "^(?!/)(?!.*(^|/)\\.\\.?(/|$))(?!\\.git(/|$))[^\\\\:]+$" }, bytes: { type: "integer" }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" } } } }
+        }
+      }
+    }
+  };
+
+  /* 🧰️framework/🛍️products/💻️os/🔨️modules/🧑‍💻dev/🚚️distribution/🌐️static-site/📐️policy/🟦️.ts */
+  var part = __️_default.definitions.SplitFile.properties.parts.items.properties.bytes;
+  var STATIC_SITE_PART_BYTES = part.maximum;
+  function staticSitePartSizeV1(value) {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= part.minimum && value <= part.maximum;
+  }
+  /* 🧰️framework/🛍️products/💻️os/🔨️modules/🔌️plugin/🌐️browser-bundle/📦️distribution/🗜️packed/🧬️schema/🔣️.json */
+  var __️_default2 = {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    $id: "https://json.schemas.assets.semio-tech.com/os/plugin/browser-bundle/distribution/packed.json",
+    title: "Semio Packed Site Files",
+    $ref: "#/$defs/PackedManifestV1",
+    $defs: {
+      PackedSitePolicyV1: {
+        const: {
+          manifestFile: "🧾️packed.json",
+          manifestSchema: "semio.web.packed-files/v1",
+          channel: "semio.packed-load.v1",
+          cachePrefix: "semio-packed/",
+          partBytes: 8388608,
+          parallelParts: 3,
+          attempts: 5,
+          retryDelayMs: 500,
+          stallMs: 30000,
+          cacheReadMs: 100,
+          minimumPackedBytes: 1048576,
+          hostFileBytes: 1e8,
+          hostSiteBytes: 1e9
+        }
+      },
+      Sha256: {
+        type: "string",
+        pattern: "^[a-f0-9]{64}$"
+      },
+      PackedPartV1: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "path",
+          "bytes",
+          "sha256"
+        ],
+        properties: {
+          path: {
+            type: "string",
+            minLength: 1
+          },
+          bytes: {
+            type: "integer",
+            minimum: 1
+          },
+          sha256: {
+            $ref: "#/$defs/Sha256"
+          }
+        }
+      },
+      PackedFileV1: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "path",
+          "bytes",
+          "sha256",
+          "encoding",
+          "encodedBytes",
+          "parts"
+        ],
+        properties: {
+          path: {
+            type: "string",
+            minLength: 1
+          },
+          bytes: {
+            type: "integer",
+            minimum: 1
+          },
+          sha256: {
+            $ref: "#/$defs/Sha256"
+          },
+          encoding: {
+            const: "gzip"
+          },
+          encodedBytes: {
+            type: "integer",
+            minimum: 1
+          },
+          parts: {
+            type: "array",
+            minItems: 1,
+            items: {
+              $ref: "#/$defs/PackedPartV1"
+            }
+          }
+        }
+      },
+      PackedManifestV1: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "schema",
+          "files"
+        ],
+        properties: {
+          schema: {
+            const: "semio.web.packed-files/v1"
+          },
+          files: {
+            type: "array",
+            items: {
+              $ref: "#/$defs/PackedFileV1"
+            }
+          }
+        }
+      },
+      PackedLoadStage: {
+        enum: [
+          "loading",
+          "unpacking",
+          "preparing",
+          "ready",
+          "failed",
+          "cancelled"
+        ]
+      },
+      PackedLoadCode: {
+        enum: [
+          "missing",
+          "corrupt",
+          "incomplete",
+          "network",
+          "insecure",
+          "compile",
+          "cancelled"
+        ]
+      },
+      PackedLoadEvent: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "kind",
+          "file",
+          "stage",
+          "loadedBytes",
+          "totalBytes",
+          "unpackedBytes",
+          "sizeBytes"
+        ],
+        properties: {
+          kind: {
+            const: "load"
+          },
+          file: {
+            type: "string",
+            minLength: 1
+          },
+          stage: {
+            $ref: "#/$defs/PackedLoadStage"
+          },
+          loadedBytes: {
+            type: "integer",
+            minimum: 0
+          },
+          totalBytes: {
+            type: "integer",
+            minimum: 0
+          },
+          unpackedBytes: {
+            type: "integer",
+            minimum: 0
+          },
+          sizeBytes: {
+            type: "integer",
+            minimum: 0
+          },
+          code: {
+            $ref: "#/$defs/PackedLoadCode"
+          },
+          part: {
+            type: "string"
+          }
+        }
+      },
+      PackedLoadCommand: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "kind"
+        ],
+        properties: {
+          kind: {
+            const: "cancel"
+          }
+        }
+      }
+    }
+  };
+
+  /* 🧰️framework/🛍️products/💻️os/🔨️modules/🔌️plugin/🌐️browser-bundle/📦️distribution/🗜️packed/📥️loader/🟦️.ts */
+  var PACKED_LOAD_SCOPE_PREFIX = "semio-packed:";
+
+  /* 🧰️framework/🛍️products/💻️os/🔨️modules/🧑‍💻dev/🚚️distribution/🌐️static-site/🛰️routes/🟦️.ts */
+  var STATIC_SITE_DATABASE = "semio-static-store";
+  var STATIC_SITE_PARTS_CACHE = "semio-parts";
+  var LIMIT = 256 * 1024 * 1024;
+  var STORES = ["documents", "owners", "blobs"];
+  function staticSitePartDigestV1(path) {
+    return /^(?:\/r\/[a-f0-9]{12})?\/semio-parts\/([a-f0-9]{64})\.gzpart$/u.exec(path)?.[1];
+  }
+  function staticSitePartCacheV1(path) {
+    const name = path.startsWith("/r/") ? "semio-versioned-parts" : STATIC_SITE_PARTS_CACHE;
+    return { name, key: path.replace(/^\/r\/[a-f0-9]{12}(?=\/semio-parts\/)/u, "") };
+  }
+  async function openStaticSitePartCacheV1(scope, name) {
+    try {
+      return await scope.caches?.open(name);
+    } catch {
+      return;
+    }
+  }
+  function staticSitePartDigestRequiredV1(part) {
+    const expected = staticSitePartDigestV1(part.path);
+    if (!expected)
+      throw new Error(`Invalid static site part address: ${part.path}`);
+    if (!staticSitePartSizeV1(part.bytes))
+      throw new Error(`Invalid static site part size: ${part.path}`);
+    return expected;
+  }
+  async function readStaticSitePartV1(part, response, progress, crypto2 = globalThis.crypto, signal) {
+    if (!response.ok || !response.body)
+      throw new Error(`Static site part ${part.path} answered ${response.status} without a usable body`);
+    const expected = staticSitePartDigestRequiredV1(part);
+    const reader = response.body.getReader();
+    let bytes = 0, body;
+    const cancel = () => {
+      reader.cancel(signal?.reason).catch(() => {
+        return;
+      });
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      if (signal?.aborted)
+        cancel();
+      signal?.throwIfAborted();
+      body = new Uint8Array(part.bytes);
+      for (let step = await reader.read();!step.done; step = await reader.read()) {
+        signal?.throwIfAborted();
+        if (step.value.byteLength > part.bytes - bytes) {
+          const error = new Error(`Static site part exceeds its declared size: ${part.path}`);
+          reader.cancel(error).catch(() => {
+            return;
+          });
+          throw error;
+        }
+        body.set(step.value, bytes);
+        bytes += step.value.byteLength;
+        progress?.(step.value.byteLength);
+      }
+      signal?.throwIfAborted();
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+      reader.releaseLock();
+    }
+    if (bytes !== part.bytes)
+      throw new Error(`Invalid static site part size: ${part.path}`);
+    const digest = new Uint8Array(await crypto2.subtle.digest("SHA-256", body.buffer));
+    signal?.throwIfAborted();
+    const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (hex !== expected)
+      throw new Error(`Invalid static site part checksum: ${part.path}`);
+    return new Blob([body.buffer]);
+  }
+  async function cachedStaticSitePartV1(part, cache, signal, crypto2 = globalThis.crypto) {
+    signal.throwIfAborted();
+    staticSitePartDigestRequiredV1(part);
+    const { key } = staticSitePartCacheV1(part.path);
+    const held = await cache?.match(key).catch(() => {
+      return;
+    });
+    signal.throwIfAborted();
+    if (!held)
+      return;
+    try {
+      const body = await readStaticSitePartV1(part, held, undefined, crypto2, signal);
+      signal.throwIfAborted();
+      return new Response(body, { status: held.status, statusText: held.statusText, headers: held.headers });
+    } catch {
+      signal.throwIfAborted();
+      await cache?.delete(key).catch(() => false);
+      signal.throwIfAborted();
+      return;
+    }
+  }
+
+  class Refusal extends Error {
+    status;
+    constructor(status) {
+      super(`refused ${status}`);
+      this.status = status;
+    }
+  }
+  function splitRoutePath(path) {
+    try {
+      return decodeURIComponent(path);
+    } catch {
+      return;
+    }
+  }
+  function installStaticRoutesV1(site, scope = globalThis) {
+    if (scope.__semioRoutes)
+      return;
+    scope.__semioStaticDocumentStorage = site.documentStorage;
+    const network = scope.fetch.bind(scope), seen = new Map;
+    const splitFiles = new Map;
+    for (const file of site.files) {
+      const path = splitRoutePath(file.path);
+      if (path !== undefined && !splitFiles.has(path))
+        splitFiles.set(path, file);
+    }
+    const splitFile = (pathname) => {
+      const path = splitRoutePath(pathname);
+      return path === undefined ? undefined : splitFiles.get(path);
+    };
+    const releases = [...new Set(site.entries.flatMap((entry) => /^\/r\/([a-f0-9]{12})\//u.exec(entry)?.[1] ?? []))];
+    scope.__semioRoutes = (url) => url.origin === scope.location.origin && (splitFile(url.pathname) !== undefined || releases.some((release) => url.pathname.startsWith(`/r/${release}/`)));
+    const empty = (status) => new Response(null, { status, headers: { "cache-control": "no-store" } });
+    const bytes = (body, type) => new Response(body, { status: 200, headers: { "content-type": type, "cache-control": "no-store" } });
+    const json = (status, body) => new Response(`${JSON.stringify(body)}
+`, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    const open = () => new Promise((resolve, reject) => {
+      const request = scope.indexedDB.open(STATIC_SITE_DATABASE, 1);
+      request.onupgradeneeded = () => {
+        for (const name of STORES)
+          request.result.createObjectStore(name);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    async function transact(mode, body) {
+      const database = await open();
+      try {
+        return await new Promise((resolve, reject) => {
+          const transaction = database.transaction(STORES, mode, { durability: "strict" });
+          let answer, complete = false, finished = false;
+          const finish = () => {
+            if (complete && finished)
+              resolve(answer);
+          };
+          transaction.oncomplete = () => {
+            complete = true;
+            finish();
+          };
+          transaction.onabort = () => reject(transaction.error ?? new DOMException("transaction aborted", "AbortError"));
+          const store = {
+            get: (name, key) => new Promise((ready, fail) => {
+              const request = transaction.objectStore(name).get(key);
+              request.onsuccess = () => ready(request.result);
+              request.onerror = () => fail(request.error ?? new Error("IndexedDB read failed"));
+            }),
+            put: (name, key, value) => void transaction.objectStore(name).put(value, key),
+            refuse: (status) => {
+              throw new Refusal(status);
+            }
+          };
+          Promise.resolve().then(() => body(store)).then((value) => {
+            answer = value;
+            finished = true;
+            finish();
+          }, (error) => {
+            try {
+              transaction.abort();
+            } catch {}
+            reject(error);
+          });
+        });
+      } finally {
+        database.close();
+      }
+    }
+    const unchanged = (key, row) => (seen.get(key) ?? 0) === (row?.revision ?? 0);
+    async function backbone(request, url) {
+      const uri = url.searchParams.get("uri");
+      if (!uri)
+        return empty(400);
+      const report = url.pathname.slice("/semio-backbone/".length);
+      if (report === "aside")
+        return request.method === "GET" ? json(200, []) : empty(405);
+      if (report === "opened" || report === "failed" || report === "cancelled")
+        return request.method === "POST" ? empty(204) : empty(405);
+      const key = `${uri}
+${url.searchParams.get("documentId") ?? "studio"}`;
+      const prefix = "/semio-backbone/canonical-bootstrap/";
+      const action = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : null;
+      if (action === null && request.method === "GET") {
+        const found = await transact("readonly", async (store) => ({ owner: await store.get("owners", key), row: await store.get("documents", key) }));
+        seen.set(key, found.row?.revision ?? 0);
+        const hidden = found.owner && found.owner.state !== "generic" && found.owner.state !== "published";
+        return found.row && !hidden ? bytes(found.row.body, "application/octet-stream") : empty(204);
+      }
+      const body = await request.blob();
+      if (body.size > LIMIT)
+        return empty(413);
+      if (action === null && request.method === "PUT") {
+        const revision = await transact("readwrite", async (store) => {
+          const owner = await store.get("owners", key), row = await store.get("documents", key);
+          if (owner?.state === "reserved" || owner?.state === "published" || !unchanged(key, row))
+            store.refuse(409);
+          const next = (row?.revision ?? 0) + 1;
+          if (owner?.state === "retired")
+            store.put("owners", key, { epoch: owner.epoch, state: "generic" });
+          store.put("documents", key, { revision: next, body });
+          return next;
+        });
+        seen.set(key, revision);
+        return bytes(new Uint8Array, "application/octet-stream");
+      }
+      if (action === "reserve" && request.method === "POST") {
+        const capability = Array.from(scope.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        const epoch = await transact("readwrite", async (store) => {
+          const owner = await store.get("owners", key);
+          if (!unchanged(key, await store.get("documents", key)))
+            store.refuse(409);
+          const next = (owner?.epoch ?? 0) + 1;
+          store.put("owners", key, { epoch: next, capability, state: "reserved" });
+          return next;
+        });
+        return json(201, { schema: "semio.backbone.canonical-bootstrap-folder-mirror-owner/v1", epoch, capability });
+      }
+      const steps = { stage: "PUT", publish: "POST", retire: "POST" };
+      if (action === null || steps[action] !== request.method)
+        return empty(405);
+      const epoch = Number(request.headers.get("x-semio-canonical-bootstrap-epoch"));
+      const capability = (request.headers.get("authorization") ?? "").replace(/^SemioFolderBootstrap /u, "");
+      const revision = await transact("readwrite", async (store) => {
+        const owner = await store.get("owners", key);
+        if (!owner || owner.epoch !== epoch || owner.capability !== capability || (action === "retire" ? owner.state !== "reserved" && owner.state !== "published" : owner.state !== "reserved"))
+          return store.refuse(409);
+        if (action === "stage")
+          store.put("owners", key, { ...owner, archive: body });
+        if (action === "retire")
+          store.put("owners", key, { epoch, capability, state: "retired" });
+        if (action !== "publish")
+          return;
+        if (!owner.archive)
+          return store.refuse(409);
+        const row = await store.get("documents", key), next = (row?.revision ?? 0) + 1;
+        store.put("documents", key, { revision: next, body: owner.archive });
+        store.put("owners", key, { epoch, capability, state: "published" });
+        return next;
+      });
+      if (revision !== undefined)
+        seen.set(key, revision);
+      return empty(204);
+    }
+    async function blob(request, url) {
+      if (request.method === "PUT") {
+        const hash = url.searchParams.get("hash");
+        if (!hash)
+          return json(422, { code: "blob.hash-mismatch" });
+        const body = await request.blob(), type = url.searchParams.get("mediaType") ?? "application/octet-stream";
+        await transact("readwrite", async (store) => {
+          if (!await store.get("blobs", hash))
+            store.put("blobs", hash, { type, body });
+        });
+        return json(200, { hash });
+      }
+      if (request.method !== "GET")
+        return empty(405);
+      const hash = url.pathname.slice("/semio-blob/".length);
+      if (!hash)
+        return empty(400);
+      const row = await transact("readonly", (store) => store.get("blobs", hash));
+      return row ? bytes(row.body, row.type) : empty(404);
+    }
+    let cacheWriting = false;
+    let cacheWaiting;
+    function runCachePart(task) {
+      cacheWriting = true;
+      Promise.resolve().then(task).catch(() => {
+        return;
+      }).finally(() => {
+        const next = cacheWaiting;
+        cacheWaiting = undefined;
+        if (next) {
+          next.signal.removeEventListener("abort", next.cancel);
+          runCachePart(next.run);
+        } else
+          cacheWriting = false;
+      });
+    }
+    function cachePart(cache, key, verified, signal) {
+      if (cacheWriting && cacheWaiting)
+        return;
+      const copy = verified.clone();
+      const task = async () => {
+        if (signal.aborted) {
+          copy.body?.cancel().catch(() => {
+            return;
+          });
+          return;
+        }
+        await cache.put(key, copy);
+      };
+      if (!cacheWriting) {
+        runCachePart(task);
+        return;
+      }
+      const waiting = { run: task, signal, cancel: () => {
+        signal.removeEventListener("abort", waiting.cancel);
+        if (cacheWaiting !== waiting)
+          return;
+        cacheWaiting = undefined;
+        copy.body?.cancel().catch(() => {
+          return;
+        });
+      } };
+      cacheWaiting = waiting;
+      signal.addEventListener("abort", waiting.cancel, { once: true });
+      if (signal.aborted)
+        waiting.cancel();
+    }
+    async function part(row, signal, progress) {
+      const { path } = row;
+      const { name, key } = staticSitePartCacheV1(path);
+      const cache = await openStaticSitePartCacheV1(scope, name);
+      const held = await cachedStaticSitePartV1(row, cache, signal, scope.crypto);
+      if (held) {
+        progress?.(row.bytes);
+        return held;
+      }
+      const payload = await readStaticSitePartV1(row, await network(path, { signal }), progress, scope.crypto, signal);
+      signal.throwIfAborted();
+      const verified = new Response(payload, { headers: { "content-type": "application/gzip" } });
+      if (cache && !signal.aborted)
+        cachePart(cache, key, verified, signal);
+      return verified;
+    }
+    const demand = new Set;
+    let channel;
+    const listen = () => {
+      const name = scope.name;
+      if (channel || typeof name !== "string" || !name.startsWith(PACKED_LOAD_SCOPE_PREFIX) || name.length === PACKED_LOAD_SCOPE_PREFIX.length || typeof scope.BroadcastChannel !== "function")
+        return channel;
+      try {
+        channel = new scope.BroadcastChannel(__️_default2.$defs.PackedSitePolicyV1.const.channel + ":" + name.slice(PACKED_LOAD_SCOPE_PREFIX.length));
+      } catch {
+        return;
+      }
+      channel.onmessage = (event) => {
+        if (event.data?.kind === "cancel")
+          for (const owner of demand)
+            owner.abort();
+      };
+      return channel;
+    };
+    function joined(file, requestSignal) {
+      const cancellation = new AbortController;
+      const signal = AbortSignal.any([requestSignal, cancellation.signal]);
+      const progressChannel = file.load === "on-demand" ? listen() : undefined;
+      const fileId = progressChannel ? file.path + "#" + scope.crypto.randomUUID() : file.path;
+      const totalBytes = file.parts.reduce((sum, row) => sum + row.bytes, 0);
+      let loadedBytes = 0, unpackedBytes = 0, terminal = false, reportedAt = 0;
+      let lastStage;
+      const report = (stage, code) => {
+        if (!progressChannel)
+          return;
+        const now = Date.now();
+        if ((stage === "loading" || stage === "unpacking") && stage === lastStage && now - reportedAt < 100)
+          return;
+        lastStage = stage;
+        reportedAt = now;
+        const event = { kind: "load", file: fileId, stage, loadedBytes, totalBytes, unpackedBytes, sizeBytes: file.bytes, ...code ? { code } : {} };
+        try {
+          progressChannel.postMessage(event);
+        } catch {}
+      };
+      const finish = (stage, code) => {
+        if (terminal)
+          return;
+        terminal = true;
+        signal.removeEventListener("abort", aborted);
+        demand.delete(cancellation);
+        report(stage, code);
+      };
+      let output;
+      const aborted = () => {
+        finish("cancelled", "cancelled");
+        output?.cancel(signal.reason).catch(() => {
+          return;
+        });
+      };
+      if (progressChannel) {
+        demand.add(cancellation);
+        report("loading");
+      }
+      signal.addEventListener("abort", aborted, { once: true });
+      if (signal.aborted)
+        aborted();
+      let index = 0, reader;
+      const parts = new ReadableStream({
+        async pull(controller) {
+          for (;; ) {
+            signal.throwIfAborted();
+            if (!reader) {
+              if (index === file.parts.length)
+                return controller.close();
+              reader = (await part(file.parts[index++], signal, (bytes) => {
+                loadedBytes += bytes;
+                report("loading");
+              })).body.getReader();
+            }
+            const step = await reader.read();
+            signal.throwIfAborted();
+            if (!step.done)
+              return controller.enqueue(step.value);
+            reader.releaseLock();
+            reader = undefined;
+          }
+        },
+        cancel(reason) {
+          cancellation.abort(reason);
+          return reader?.cancel(reason);
+        }
+      });
+      const decoded = file.encoding === "identity" ? parts : parts.pipeThrough(new DecompressionStream("gzip"));
+      output = decoded.getReader();
+      const body = new ReadableStream({
+        async pull(controller) {
+          try {
+            signal.throwIfAborted();
+            const step = await output.read();
+            signal.throwIfAborted();
+            if (step.done) {
+              finish("ready");
+              controller.close();
+              return;
+            }
+            unpackedBytes += step.value.byteLength;
+            report("unpacking");
+            controller.enqueue(step.value);
+          } catch (error) {
+            finish(signal.aborted ? "cancelled" : "failed", signal.aborted ? "cancelled" : "network");
+            controller.error(error);
+          }
+        },
+        cancel(reason) {
+          cancellation.abort(reason);
+          return output?.cancel(reason);
+        }
+      });
+      return new Response(body, { headers: { "content-type": file.type } });
+    }
+    const failed = (error) => error instanceof Refusal ? empty(error.status) : error?.name === "QuotaExceededError" ? json(507, { code: "storage.full" }) : new Response(String(error), { status: 500 });
+    function local(url) {
+      if (url.origin !== scope.location.origin)
+        return;
+      if (site.documentStorage !== "application") {
+        if (url.pathname === "/semio-backbone" || url.pathname.startsWith("/semio-backbone/"))
+          return (request) => backbone(request, url).catch(failed);
+        if (url.pathname === "/semio-blob" || url.pathname.startsWith("/semio-blob/"))
+          return (request) => blob(request, url).catch(failed);
+      }
+      const file = splitFile(url.pathname);
+      return file ? async (request) => joined(file, request.signal) : undefined;
+    }
+    scope.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), scope.location.href);
+      const answer = local(url);
+      return answer ? answer(new Request(input instanceof Request ? input : url, init)) : network(input, init);
+    };
+  }
+
+  /* 🧰️framework/🛍️products/💻️os/🔨️modules/🧑‍💻dev/🚚️distribution/🌐️static-site/🛰️routes/🚪️install/🟦️.ts */
+  installStaticRoutesV1({ version: 1, files: [{ path: "/r/80f921de1f7e/%F0%9F%94%8C%EF%B8%8Fplugin-modules/%F0%9F%93%8B%EF%B8%8Fforms/semio_hub_forms_component.core.wasm.gz.bin", load: "startup", type: "application/octet-stream", encoding: "identity", bytes: 24149187, sha256: "a8f2f05fe5493d68305f1d17aaa5e60bcd05fc1ab07f35837b0f128dabc4b312", parts: [{ path: "/r/80f921de1f7e/semio-parts/934d88388d9b6989b382a0563d09d7e1d13b00253bc3fb0cadbbeccea499d6cf.gzpart", bytes: 20971520 }, { path: "/r/80f921de1f7e/semio-parts/cbb0fb2d4e74c7cb4bb07f4142755d3bf3805a1dbba4526de895e240f26126ca.gzpart", bytes: 3177667 }] }], entries: ["/r/80f921de1f7e/assets/entry-i6gIn8Y9.js"], documentStorage: "application" });
+})();
+
+const ze={PluginModuleWorkerCapabilityV1:{const:"semio.plugin-module-store-capability/v1"},PluginModuleStoreRecordV1:{required:["schema","generationId","entry","installedAtMs"],properties:{schema:{const:"semio.os.plugin-module-store-record/v1"},installedAtMs:{maximum:9007199254740991}}}};var ee={$defs:ze,"x-semio-constants":{name:"semio-plugin-module-store-v1",storeRoot:"/_semio/plugin-module-store/v1",serveRoute:"/_semio/plugin-modules",lockPrefix:"semio.plugin-module:",storeLock:"semio.plugin-module-store",programSeparator:"@"}};const Z=Object.freeze({...ee["x-semio-constants"]}),Fe=ee.$defs.PluginModuleWorkerCapabilityV1.const;var Ke={"x-semio-policy":{mount:"/_semio/wgpu-trusted-module-hub",hubRoute:"/trusted-catalog/plugin-modules",indexMaximumBytes:4194304,transferTimeoutMs:3e4,responseChunkBytes:65536,maximumConcurrentRequests:2,maximumBufferedBytes:268435456,unscopedHubMount:"/_semio/hub"}};const We=Object.freeze({...Ke["x-semio-policy"]});We.mount;const ce="18446744073709551615";function we(e){if(!e)return null;const t=/^(\d+)\.(\d+)\.(\d+)$/.exec(e.trim());if(!t)return null;const n=t.slice(1).map(r=>r.replace(/^0+(?=\d)/,""));return n.some(r=>r.length>ce.length||r.length===ce.length&&r>ce)?null:n.join(".")}function Ge(e){const t=/^=(\d+\.\d+\.\d+)$/.exec(e.trim());return t?we(t[1]):null}function Ye(e,t){const n=Ge(t),r=we(e);return n!==null&&r===n}function N(e){return typeof e=="object"&&e!==null&&!Array.isArray(e)?e:void 0}function Q(e,t){if(e===t)return!0;if(typeof e!="object"||e===null||typeof t!="object"||t===null||Array.isArray(e)!==Array.isArray(t))return!1;if(Array.isArray(e))return e.length===t.length&&e.every((c,o)=>Q(c,t[o]));const n=e,r=t,s=Object.keys(n);return s.length===Object.keys(r).length&&s.every(c=>Object.hasOwn(r,c)&&Q(n[c],r[c]))}function de(e){return Array.isArray(e)?`[${e.map(de).join(",")}]`:e!==null&&typeof e=="object"?`{${Object.keys(e).sort().map(t=>`${JSON.stringify(t)}:${de(Reflect.get(e,t))}`).join(",")}}`:`${typeof e}:${JSON.stringify(e)}`}function He(e){const t=new Map;for(const n of e){const r=de(n),s=t.get(r);if(s?.some(c=>Q(c,n)))return!0;s?s.push(n):t.set(r,[n])}return!1}function Pe(e,t){return Array.isArray(e)?e.some(n=>Pe(n,t)):e==="object"?N(t)!==void 0:e==="array"?Array.isArray(t):e==="string"?typeof t=="string":e==="integer"?typeof t=="number"&&Number.isInteger(t):e==="number"?typeof t=="number"&&Number.isFinite(t):e==="boolean"?typeof t=="boolean":e==="null"?t===null:!0}function Xe(e){let t=e.length;for(let n=0;n+1<e.length;n++){const r=e.charCodeAt(n);if(r>=55296&&r<=56319){const s=e.charCodeAt(n+1);s>=56320&&s<=57343&&(t--,n++)}}return t}function ye(e){const t=e.split("#",1)[0],n=t.indexOf("?"),r=n<0?t:t.slice(0,n),s=n<0?void 0:t.slice(n+1),c=r.indexOf(":"),o=c>0&&/^[A-Za-z][A-Za-z0-9+.-]*$/.test(r.slice(0,c))?r.slice(0,c):void 0,i=o===void 0?r:r.slice(c+1);if(!i.startsWith("//"))return{scheme:o,path:i,query:s};const a=i.indexOf("/",2);return{scheme:o,authority:a<0?i.slice(2):i.slice(2,a),path:a<0?"":i.slice(a),query:s}}function ie(e){let t="";for(;e.length;)if(e.startsWith("../"))e=e.slice(3);else if(e.startsWith("./"))e=e.slice(2);else if(e.startsWith("/./"))e=e.slice(2);else if(e==="/.")e="/";else if(e.startsWith("/../")||e==="/..")e=e==="/.."?"/":e.slice(3),t=t.slice(0,Math.max(0,t.lastIndexOf("/")));else if(e==="."||e==="..")e="";else{const n=e.indexOf("/",e.startsWith("/")?1:0),r=n<0?e.length:n;t+=e.slice(0,r),e=e.slice(r)}return t}function oe(e,t){const n=ye(e),r=ye(t??""),s=n.scheme??r.scheme,c=n.scheme!==void 0?n.authority:n.authority??r.authority;let o,i;if(n.scheme!==void 0||n.authority!==void 0)o=ie(n.path),i=n.query;else if(n.path==="")o=ie(r.path),i=n.query??r.query;else if(n.path.startsWith("/"))o=ie(n.path),i=n.query;else{const a=r.authority!==void 0&&r.path===""?"/":r.path.slice(0,r.path.lastIndexOf("/")+1);o=ie(a+n.path),i=n.query}return(s===void 0?"":s+":")+(c===void 0?"":"//"+c)+o+(i===void 0?"":"?"+i)}function Je(e,t){const n=t.indexOf("#"),r=n<0?t:t.slice(0,n),s=decodeURIComponent(n<0?"":t.slice(n+1)),c=oe(r,typeof N(e.root)?.$id=="string"?N(e.root).$id:void 0),o=N(e.root)?.$id,i=N(e.originalRoot)?.$id,a=r===""||typeof o=="string"&&oe(o)===c?e.root:typeof i=="string"&&oe(i)===c?e.originalRoot:e.documents.get(c);if(a===void 0||s!==""&&!s.startsWith("/"))return;let h=a;if(s!=="")for(const p of s.slice(1).split("/")){const m=p.replace(/~1/g,"/").replace(/~0/g,"~");h=Array.isArray(h)?/^(?:0|[1-9][0-9]*)$/.test(m)?h[Number(m)]:void 0:N(h)?.[m]}return h===void 0?void 0:{...e,root:a,target:h}}function Ze(e){const t=new Map;for(const n of e){const r=N(n)?.$id;if(typeof r!="string")throw Error("sibling schema document requires an id");const s=oe(r);if(t.has(s))throw Error("duplicate sibling schema id "+s);t.set(s,n)}return t}function Ee(e,t=new Map){if(typeof e!="object"||e===null)return e;const n=t.get(e);if(n!==void 0)return n;const r=Array.isArray(e)?new Array(e.length):Object.create(null);t.set(e,r);for(const s of Object.keys(e))Reflect.set(r,s,Ee(Reflect.get(e,s),t));return r}const Qe=new Map([[String.raw`^(?!/)(?!.*(?:^|/)\.\.(?:/|$))(?!.*\\)(?!.*\u0000).+$`,String.raw`^(?=[^\n\r\u2028\u2029])(?!/)(?:(?!\.\.(?:/|$))[^/\\\u0000\n\r\u2028\u2029]*(?:/|$))+$`]]);function et(e){return new RegExp(Qe.get(e)??e,"u")}function tt(e,t=e,n=[]){const r=Ee({schema:e,root:t,documents:n});return nt(r.schema,{root:r.root,originalRoot:r.root,documents:Ze(r.documents)})}function nt(e,t){const n=new Map,r=(c,o)=>{const i=N(c);if(!i){if(c===!0)return()=>[];if(c===!1)return(l,d)=>[`${d} is refused by its false schema`];throw new Error("Schema object or boolean required")}let a=n.get(o.root);a||(a=new Map,n.set(o.root,a));const h=a.get(i);if(h)return h;let p;const m=(l,d)=>p(l,d);a.set(i,m);const D=typeof i.$ref=="string"?o.references?o.references.has(i)?{...o,target:o.references.get(i)}:void 0:Je(o,i.$ref):void 0;if(typeof i.$ref=="string"&&!D)throw new Error("Unresolvable schema reference "+i.$ref);const U=D?r(D.target,D):void 0,ne=Array.isArray(i.allOf)?i.allOf.map(l=>r(l,o)):[],G=Array.isArray(i.anyOf)?i.anyOf.map(l=>r(l,o)):void 0,Y=Array.isArray(i.oneOf)?i.oneOf.map(l=>r(l,o)):void 0,H="not"in i?r(i.not,o):void 0,k="if"in i?r(i.if,o):void 0,v="then"in i?r(i.then,o):void 0,R="else"in i?r(i.else,o):void 0,T=Array.isArray(i.enum)?i.enum:void 0,S=typeof i.pattern=="string"?et(i.pattern):void 0,g=typeof i.minLength=="number"?i.minLength:void 0,y=typeof i.maxLength=="number"?i.maxLength:void 0,b=Array.isArray(i.items)?i.items.map(l=>r(l,o)):void 0,O=b===void 0&&"items"in i?r(i.items,o):void 0,_=b!==void 0&&"additionalItems"in i?r(i.additionalItems,o):void 0,j="contains"in i?r(i.contains,o):void 0,M=Array.isArray(i.required)?i.required.filter(l=>typeof l=="string"):[],L=Object.entries(N(i.dependencies)??{}).map(([l,d])=>[l,Array.isArray(d)?d.filter(u=>typeof u=="string"):r(d,o)]),$=N(i.properties)??{},x=Object.entries($).map(([l,d])=>[l,r(d,o)]),w=Object.entries(N(i.patternProperties)??{}).map(([l,d])=>[new RegExp(l,"u"),r(d,o)]),A="propertyNames"in i?r(i.propertyNames,o):void 0,P=N(i.additionalProperties)?r(i.additionalProperties,o):void 0;return p=(l,d)=>{const u=[];U&&u.push(...U(l,d)),"const"in i&&!Q(l,i.const)&&u.push(`${d} must equal its const`),T&&!T.some(f=>Q(l,f))&&u.push(`${d} must be an allowed enum value`);for(const f of ne)u.push(...f(l,d));if(G&&!G.some(f=>f(l,d).length===0)&&u.push(`${d} must match one anyOf branch`),Y){const f=Y.map(I=>I(l,d)),q=f.filter(I=>I.length===0).length;q!==1&&u.push(`${d} must match exactly one oneOf branch (${q} matched${q?"":"; first error per branch: "+f.map((I,B)=>`#${B} ${I[0]}`).join(" | ")})`)}if(H&&H(l,d).length===0&&u.push(`${d} must not match its not schema`),k){const f=k(l,d).length===0?v:R;f&&u.push(...f(l,d))}if(!Pe(i.type,l))return u.push(`${d} must be ${String(i.type)}`),u;if(typeof l=="string"){if(g!==void 0||y!==void 0){const f=Xe(l);g!==void 0&&f<g&&u.push(`${d} must contain at least ${g} character(s)`),y!==void 0&&f>y&&u.push(`${d} must contain at most ${y} character(s)`)}S&&!S.test(l)&&u.push(`${d} must match ${i.pattern}`)}if(typeof l=="number"&&typeof i.minimum=="number"&&l<i.minimum&&u.push(`${d} must be at least ${i.minimum}`),typeof l=="number"&&typeof i.maximum=="number"&&l>i.maximum&&u.push(`${d} must be at most ${i.maximum}`),typeof l=="number"&&typeof i.exclusiveMinimum=="number"&&l<=i.exclusiveMinimum&&u.push(`${d} must be greater than ${i.exclusiveMinimum}`),typeof l=="number"&&typeof i.exclusiveMaximum=="number"&&l>=i.exclusiveMaximum&&u.push(`${d} must be less than ${i.exclusiveMaximum}`),Array.isArray(l)){if(typeof i.minItems=="number"&&l.length<i.minItems&&u.push(`${d} must contain at least ${i.minItems} item(s)`),typeof i.maxItems=="number"&&l.length>i.maxItems&&u.push(`${d} must contain at most ${i.maxItems} item(s)`),i.uniqueItems===!0&&He(l)&&u.push(`${d} items must be unique`),b)for(let f=0;f<l.length;f++){const q=b[f]??_;q&&u.push(...q(l[f],`${d}/${f}`))}else if(O)for(let f=0;f<l.length;f++)u.push(...O(l[f],`${d}/${f}`));j&&!l.some((f,q)=>j(f,`${d}/${q}`).length===0)&&u.push(`${d} must contain a matching item`)}const F=N(l);if(F){const f=Object.keys(F),q=f.length;typeof i.minProperties=="number"&&q<i.minProperties&&u.push(`${d} must contain at least ${i.minProperties} property(s)`),typeof i.maxProperties=="number"&&q>i.maxProperties&&u.push(`${d} must contain at most ${i.maxProperties} property(s)`);for(const I of M)Object.hasOwn(F,I)||u.push(`${d}/${I} is required`);for(const[I,B]of L)if(Object.hasOwn(F,I))if(typeof B=="function")u.push(...B(l,d));else for(const re of B)Object.hasOwn(F,re)||u.push(`${d}/${re} is required by ${I}`);for(const[I,B]of x)Object.hasOwn(F,I)&&u.push(...B(F[I],`${d}/${I}`));for(const I of f){A&&u.push(...A(I,`${d}/${I} (name)`));let B=!1;for(const[re,Be]of w)re.test(I)&&(B=!0,u.push(...Be(F[I],`${d}/${I}`)));Object.hasOwn($,I)||B||(i.additionalProperties===!1?u.push(`${d}/${I} is not allowed`):P&&u.push(...P(F[I],`${d}/${I}`)))}}return u},m},s=r(e,t);return Object.freeze({validate:c=>s(c,"")})}const rt=JSON.parse('{"PluginTags":{"description":"Unlocalized group identifiers declared by a plugin. A plugin can belong to several groups.","type":"array","maxItems":256,"items":{"type":"string","maxLength":256,"pattern":"^[a-z0-9]+(-[a-z0-9]+)*$"},"uniqueItems":true,"default":[]},"CapabilityDescription":{"description":"💬️ What an agent-published verb says about itself in `semantics.description` — every `ActionDefinition`/`CommandDefinition` whose resolved `CapabilityAudience` is `agent` MUST declare one. The `LocalizedLabel` matrix (terminology × locale): every cell is one to three sentences on one line saying what the verb does, to what, and with which consequence; a destructive or export verb names exactly what is lost or written. English AND German, no default language. Three cross-field rules a JSON Schema cannot state are part of this contract and are enforced identically by Rust `catalog::description_problems` and TypeScript `capabilityDescriptionProblems` (`🌉️mcp/🗂️catalog`): the German cell differs from the English cell, no cell repeats the verb\'s own title in that locale, and no two verbs of one app share an English description.","type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/CapabilityDescriptionLocales"},"reuse":{"$ref":"#/$defs/CapabilityDescriptionLocales"}}},"CapabilityDescriptionLocales":{"description":"🌐️ One terminology row of a `CapabilityDescription`: an English and a German sentence, both required.","type":"object","additionalProperties":false,"required":["de","en"],"properties":{"de":{"$ref":"#/$defs/CapabilityDescriptionSentence"},"en":{"$ref":"#/$defs/CapabilityDescriptionSentence"}}},"CapabilityDescriptionSentence":{"description":"✍️ One cell of a `CapabilityDescription`: starts with a capital letter or digit, stays on one line, ends with sentence punctuation, and is long enough to name an object and a consequence.","type":"string","minLength":24,"maxLength":480,"pattern":"^[A-ZÄÖÜ0-9].*[.!?]$"},"AppRef":{"type":"object","additionalProperties":false,"required":["pluginId","appId"],"properties":{"pluginId":{"type":"string","x-semio-ui":{"widget":"text","role":"value","label":{"en":"Plugin","de":"Plugin"},"group":"app","order":10}},"appId":{"type":"string","x-semio-ui":{"widget":"text","role":"value","label":{"en":"App","de":"App"},"group":"app","order":20}}}},"AppRole":{"type":"string","enum":["viewer","editor"]},"ToolRunDefinition":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/ToolRunDefinition"},"ToolDefinition":{"type":"object","additionalProperties":false,"required":["id","label","iconId"],"properties":{"id":{"type":"string","minLength":1},"label":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"iconId":{"type":"string","minLength":1},"keys":{"type":"string","minLength":1},"run":{"$ref":"#/$defs/ToolRunDefinition"}}},"UtilityDefinition":{"type":"object","additionalProperties":false,"required":["id","label","iconId"],"properties":{"id":{"type":"string","minLength":1},"label":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"iconId":{"type":"string","minLength":1},"group":{"type":"string"},"groupLabel":{"$ref":"https://json.schemas.assets.semio-tech.com/framework/tool-run/schema.json#/$defs/LocalizedLabel"},"keys":{"type":"string","minLength":1},"cursor":{"type":"string"},"category":{"enum":["selection","utilities","history","sync"]},"allowsActionsWhileActive":{"type":"boolean"},"run":{"$ref":"#/$defs/ToolRunDefinition"}}},"ShellFooterItemV1":{"type":"object","additionalProperties":false,"required":["id","placement","caption","logos"],"properties":{"id":{"type":"string","minLength":1},"placement":{"enum":["leading","trailing"]},"caption":{"type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string"},"de":{"type":"string"}}},"separator":{"type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string"},"de":{"type":"string"}}},"logos":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["href","src","alt"],"properties":{"href":{"type":"string","pattern":"^https://"},"src":{"type":"string","pattern":"^/"},"darkSrc":{"type":"string","pattern":"^/"},"alt":{"type":"string","minLength":1}}}}},"x-semio-formats":["🔣️jsonschema"]},"InputLabel":{"description":"🌐️ A localized input label or description: one text per locale ({en, de}), or the full LocalizedLabel matrix ({native: {en, de}, reuse: {en, de}}). Every locale is required and no text is empty — there is no default language.","oneOf":[{"$ref":"#/$defs/InputLabelLocales"},{"type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/InputLabelLocales"},"reuse":{"$ref":"#/$defs/InputLabelLocales"}}}],"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InputLabelLocales":{"description":"🌐️ One non-empty text per shell locale.","type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"type":"string","minLength":1},"de":{"type":"string","minLength":1}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"SchemaInvariant":{"description":"🧷️ One payload-intrinsic invariant a schema states that JSON Schema draft-07 cannot express (a cross-field or ordering rule): a stable kebab-case id, which a refusal outcome (`🎯️outcome`, code mutation.invariant) names as `invariant`, and its description per locale.","type":"object","additionalProperties":false,"required":["id","description"],"properties":{"id":{"type":"string","pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*$"},"description":{"$ref":"#/$defs/InputLabelLocales"}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"SchemaInvariants":{"description":"🧷️ The value of one x-semio-invariant annotation: the invariants the annotated schema node states, each id unique within the annotation (one id may annotate every node it governs). Read by parseSchemaInvariants (TypeScript) and the schema-mutation-payload-parity lint.","type":"array","minItems":1,"items":{"$ref":"#/$defs/SchemaInvariant"},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"FaultNoticeCode":{"description":"📢️ An app fault notice code: three or more dot-separated kebab segments — the app, the area, the refusal (generation3d.gumball.mesh-missing). Read by manifest::is_fault_notice_code (Rust) and isFaultNoticeCode (TypeScript).","type":"string","pattern":"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*){2,}$"},"FaultNoticeText":{"description":"🗣️ One notice text: not blank, each {name} placeholder a param name ([a-z][A-Za-z0-9]*) filled from Fault.params, no other brace. That every cell of a notice names the same placeholders is checked by validate_fault_notices / validateFaultNotices.","allOf":[{"type":"string","pattern":"\\\\S"},{"type":"string","pattern":"^[^{}]*(?:\\\\{[a-z][A-Za-z0-9]*\\\\}[^{}]*)*$"}]},"FaultNoticeLocales":{"description":"🌐️ One notice text per shell locale.","type":"object","additionalProperties":false,"required":["en","de"],"properties":{"en":{"$ref":"#/$defs/FaultNoticeText"},"de":{"$ref":"#/$defs/FaultNoticeText"}}},"FaultNoticeDefinition":{"description":"📢️ One app-declared fault notice (design §20.12, AppDefinition.faultNotices): the code a guest refusal carries and its text in every terminology × locale cell. Codes are unique within an app (validate_fault_notices).","type":"object","additionalProperties":false,"required":["code","label"],"properties":{"code":{"$ref":"#/$defs/FaultNoticeCode"},"label":{"type":"object","additionalProperties":false,"required":["native","reuse"],"properties":{"native":{"$ref":"#/$defs/FaultNoticeLocales"},"reuse":{"$ref":"#/$defs/FaultNoticeLocales"}}}}},"FaultNoticeTable":{"description":"📋️ An app\'s published fault notices, in declaration order.","type":"array","items":{"$ref":"#/$defs/FaultNoticeDefinition"}},"InputUi":{"description":"🎛️ The value of the x-semio-ui annotation on one mutation input (a leaf payload property or the $defs entry it references): UI facts only, never a validation constraint — hard bounds stay in the standard keywords. An outer annotation overrides the one on its $ref target key by key. Read by manifest::mutation_input_defs (Rust) and mutationInputDefs (TypeScript).","type":"object","additionalProperties":false,"properties":{"widget":{"enum":["slider","stepper","dial","toggle","select","segmented","text","multiline","vector","color","reference","hidden"]},"role":{"enum":["value","target","discriminator"]},"label":{"$ref":"#/$defs/InputLabel"},"description":{"$ref":"#/$defs/InputLabel"},"step":{"type":"number","exclusiveMinimum":0},"precision":{"type":"integer","minimum":0,"maximum":15},"softMin":{"type":"number"},"softMax":{"type":"number"},"snaps":{"type":"array","items":{"type":"number"}},"optionSource":{"description":"🗝️ A string choice\'s options when no enum lists them: the KEYS of the object this RFC 6901 pointer template leads to in the document the editor previews; each {field} segment takes the edited payload\'s top-level member of that name — an object\'s key, or, on an array, the record whose own member of that name equals it (/hostSnapshot/widgets/{id}/params). A UI fact only — the payload schema stays open, so the fold decides an unknown key.","type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^/"}}},"valueSource":{"description":"📸️ The document value a command form shows for this input when it opens: an RFC 6901 pointer into the artifact snapshot, where a {argument} segment picks the record of an array whose id equals that argument\'s value. argument names the form argument where it is not the property\'s own name. A UI fact only; a pointer that resolves to nothing leaves the declared default.","type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^/"},"argument":{"type":"string","minLength":1}}},"snapSource":{"oneOf":[{"type":"object","additionalProperties":false,"required":["step"],"properties":{"step":{"const":true}}},{"type":"object","additionalProperties":false,"required":["config"],"properties":{"config":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["snapshot"],"properties":{"snapshot":{"type":"string","pattern":"^(/.*)?$"}}}]},"unit":{"type":"string","minLength":1},"displayUnit":{"type":"string","minLength":1},"displayFactor":{"type":"number","not":{"const":0}},"scale":{"enum":["linear","log"]},"group":{"type":"string","minLength":1},"order":{"type":"integer"},"options":{"type":"object","additionalProperties":{"$ref":"#/$defs/InputLabel"}},"ref":{"type":"object","additionalProperties":false,"properties":{"kind":{"oneOf":[{"type":"string","minLength":1},{"type":"array","minItems":1,"items":{"type":"string","minLength":1}}]},"domain":{"type":"string","minLength":1},"granularity":{"type":"string","minLength":1}}}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InputLabelGlossary":{"description":"📚️ The framework input-label glossary (🛂️manifest/🔣️input-labels.json): a label in every locale for the most frequent mutation input names, the fallback when an input carries no x-semio-ui.label.","type":"object","additionalProperties":false,"required":["schema","labels"],"properties":{"schema":{"const":"semio.manifest.input-label-glossary/v1"},"labels":{"type":"object","minProperties":200,"additionalProperties":{"$ref":"#/$defs/InputLabelLocales"}}},"x-semio-formats":["🔣️jsonschema","🟦️typescript"]},"InteractionOwner":{"description":"The one slot that owns an interaction domain\'s selection: an app-wide Tool (mode tool or ambient tool) or a window-specific Utility. `broadcast` on the selection spec is peer presence, not window scope.","oneOf":[{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"tool"},"id":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"utility"},"id":{"type":"string","minLength":1}}}]},"PanelSlot":{"description":"The slot a custom panel tab fills: the UI of one app-wide Tool, or the app-wide shell status surface (operation progress and cancellation).","oneOf":[{"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{"kind":{"const":"tool"},"id":{"type":"string","minLength":1}}},{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"status"}}}]},"InteractionOwnerDefinition":{"type":"object","additionalProperties":false,"required":["interactionId","owner"],"properties":{"interactionId":{"type":"string","minLength":1},"owner":{"$ref":"#/$defs/InteractionOwner"}}},"PanelSlotDefinition":{"type":"object","additionalProperties":false,"required":["panelTabId","slot"],"properties":{"panelTabId":{"type":"string","minLength":1},"slot":{"$ref":"#/$defs/PanelSlot"}}},"AppScopes":{"description":"Scope declarations of one app. Ambient tools are always-on app-wide Tools that no mode lists.","type":"object","additionalProperties":false,"properties":{"windowCatalogue":{"type":"boolean","description":"The windows\' Actions panels show the grouped catalogue the app publishes with its engagements."},"ambientTools":{"type":"array","items":{"$ref":"#/$defs/ToolDefinition"}},"interactionOwners":{"type":"array","items":{"$ref":"#/$defs/InteractionOwnerDefinition"}},"panelSlots":{"type":"array","items":{"$ref":"#/$defs/PanelSlotDefinition"}}}}}');var it={$defs:rt};const Ae=it.$defs.PluginTags,st=tt(Ae);function ot(e){return Array.isArray(e)&&e.length<=Ae.maxItems&&st.validate(e).length===0}const at={DeploymentCatalogV1:{properties:{modules:{items:{properties:{pluginId:{type:"string",pattern:"^[a-z0-9]+(?:-[a-z0-9]+)*$(?![\\s\\S])",maxLength:128}}}}}},DeploymentModuleRoutesV1:{properties:{plugin:{const:"/r/80f921de1f7e/🔌️plugin-modules"},extension:{const:"/🧩️extension-modules"}}},PluginModuleIdentityV1:{maxLength:256},PluginModuleDigestV1:{pattern:"^[0-9a-f]{64}$"},TrustedPluginModulePathV1:{maxLength:1024,pattern:"^(?:(?!\\.{1,2}/)[^/\\\\\\u0000-\\u001f\\u007f?#%]+/){0,15}(?!\\.{1,2}$)[^/\\\\\\u0000-\\u001f\\u007f?#%]+$"},TrustedPluginModuleFileV1:{required:["path","byteLength","sha256","blake3"],properties:{byteLength:{maximum:67108864}}},TrustedPluginModuleBundleV1:{required:["schema","pluginId","packageId","version","sourceComponentSha256","sourceDescriptorByteSha256","moduleDirectory","entry","files"],properties:{schema:{const:"semio.os.plugin-module/v1"},moduleDirectory:{maxLength:128,pattern:"^(?!\\.{1,2}$)[^/\\\\\\u0000-\\u001f\\u007f?#%]+$"},files:{minItems:4,maxItems:256}}},TrustedPluginModuleIndexEntryV1:{required:["pluginId","packageId","version","componentSha256","descriptorByteSha256","receiptSha256","dependencies","dialectArtifactKinds","extendsPluginId","bundleSha256","bundleByteLength","entry"],properties:{dependencies:{maxItems:256,items:{required:["pluginId","version"],properties:{version:{description:"The exact version pin from the admitted package descriptor.",type:"string",maxLength:63,pattern:"^=(?:0|[1-9][0-9]{0,19})(?:\\.(?:0|[1-9][0-9]{0,19})){2}(?![\\s\\S])"}}}},dialectArtifactKinds:{maxItems:1024},bundleByteLength:{maximum:65536}}},TrustedPluginModuleIndexV1:{required:["schema","generationId","modules"],properties:{schema:{const:"semio.os.plugin-module-index/v1"},modules:{maxItems:4096}}}};var he={$defs:at};const ct="/r/80f921de1f7e/🔌️plugin-modules",lt="/🧩️extension-modules";var dt={plugin:ct,extension:lt};const ut="string",pt="^(?![📁📂📄])(?:\\p{Extended_Pictographic}\\uFE0F(?:\\u200D\\p{Extended_Pictographic}\\uFE0F)*|[0-9#*]\\uFE0F\\u20E3)[a-z0-9]+(?:-[a-z0-9]+)*$",mt=192;var ft={type:ut,pattern:pt,maxLength:mt};function ht(e){if(!e||e.type!=="string"||!Number.isSafeInteger(e.maxLength)||e.maxLength<1)throw new Error("Invalid installation directory schema snapshot");const t=new RegExp(e.pattern,"u"),n=e.maxLength;return r=>{if(typeof r!="string"||r.length>n*2||[...r].length>n||r!==r.normalize("NFC")||!t.test(r))throw new Error("Installation directory requires one explicit non-generic emoji and a portable slug");return r}}ht(ft);const gt=he.$defs.DeploymentCatalogV1,yt=gt.properties.modules.items.properties.pluginId;new RegExp(yt.pattern,"u");function bt(e){if(!e||typeof e!="object"||Array.isArray(e))throw new Error("Invalid module routes");const t=e,n=he.$defs.DeploymentModuleRoutesV1.properties;if(Object.keys(t).sort().join(",")!=="extension,plugin"||t.plugin!==n.plugin.const||t.extension!==n.extension.const)throw new Error("Module routes must match their exact schema authority");return Object.freeze({plugin:t.plugin,extension:t.extension})}const Oe=bt(dt);Oe.plugin;Oe.extension;const be="🌉️bridge.js",$t="🪞️vendor",It={ComponentProfilePolicies:{const:{release:{directory:"dist/components/release",maximumBytes:1073741824,shipped:!0},prototype:{directory:"dist/components/prototype",maximumBytes:536870912,shipped:!1}}}};var St={$defs:It};const Lt="🧾️receipt.json",je=Object.freeze(Object.fromEntries(Object.entries(St.$defs.ComponentProfilePolicies.const).map(([e,t])=>[e,Object.freeze({directory:t.directory,maximumBytes:t.maximumBytes,shipped:t.shipped})])));je.release.maximumBytes;je.prototype.maximumBytes;const ke=1779033703,Te=3144134277,_e=1013904242,Me=2773480762,se=new Uint32Array([ke,Te,_e,Me,1359893119,2600822924,528734635,1541459225]),xt=1,$e=2,Ie=4,wt=8,Pt=1024,z=64,Et=32,At=54,Ot=(()=>{const e=[2,6,3,10,7,0,4,13,1,11,12,5,9,14,15,8],t=new Uint8Array(112);let n=Array.from({length:16},(r,s)=>s);for(let r=0;r<7;r++)t.set(n,r*16),n=e.map(s=>n[s]);return t})(),le=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;function X(e,t,n,r,s,c,o,i,a,h){const p=e[t],m=e[t+1],D=e[t+2],U=e[t+3],ne=e[t+4],G=e[t+5],Y=e[t+6],H=e[t+7];let k=p,v=m,R=D,T=U,S=ne,g=G,y=Y,b=H,O=ke,_=Te,j=_e,M=Me,L=s|0,$=Math.floor(s/4294967296)|0,x=c,w=o;const A=Ot;for(let P=0;P<112;P+=16)k=k+S+n[r+A[P]]|0,L^=k,L=L>>>16|L<<16,O=O+L|0,S^=O,S=S>>>12|S<<20,k=k+S+n[r+A[P+1]]|0,L^=k,L=L>>>8|L<<24,O=O+L|0,S^=O,S=S>>>7|S<<25,v=v+g+n[r+A[P+2]]|0,$^=v,$=$>>>16|$<<16,_=_+$|0,g^=_,g=g>>>12|g<<20,v=v+g+n[r+A[P+3]]|0,$^=v,$=$>>>8|$<<24,_=_+$|0,g^=_,g=g>>>7|g<<25,R=R+y+n[r+A[P+4]]|0,x^=R,x=x>>>16|x<<16,j=j+x|0,y^=j,y=y>>>12|y<<20,R=R+y+n[r+A[P+5]]|0,x^=R,x=x>>>8|x<<24,j=j+x|0,y^=j,y=y>>>7|y<<25,T=T+b+n[r+A[P+6]]|0,w^=T,w=w>>>16|w<<16,M=M+w|0,b^=M,b=b>>>12|b<<20,T=T+b+n[r+A[P+7]]|0,w^=T,w=w>>>8|w<<24,M=M+w|0,b^=M,b=b>>>7|b<<25,k=k+g+n[r+A[P+8]]|0,w^=k,w=w>>>16|w<<16,j=j+w|0,g^=j,g=g>>>12|g<<20,k=k+g+n[r+A[P+9]]|0,w^=k,w=w>>>8|w<<24,j=j+w|0,g^=j,g=g>>>7|g<<25,v=v+y+n[r+A[P+10]]|0,L^=v,L=L>>>16|L<<16,M=M+L|0,y^=M,y=y>>>12|y<<20,v=v+y+n[r+A[P+11]]|0,L^=v,L=L>>>8|L<<24,M=M+L|0,y^=M,y=y>>>7|y<<25,R=R+b+n[r+A[P+12]]|0,$^=R,$=$>>>16|$<<16,O=O+$|0,b^=O,b=b>>>12|b<<20,R=R+b+n[r+A[P+13]]|0,$^=R,$=$>>>8|$<<24,O=O+$|0,b^=O,b=b>>>7|b<<25,T=T+S+n[r+A[P+14]]|0,x^=T,x=x>>>16|x<<16,_=_+x|0,S^=_,S=S>>>12|S<<20,T=T+S+n[r+A[P+15]]|0,x^=T,x=x>>>8|x<<24,_=_+x|0,S^=_,S=S>>>7|S<<25;i[a]=k^O,i[a+1]=v^_,i[a+2]=R^j,i[a+3]=T^M,i[a+4]=S^L,i[a+5]=g^$,i[a+6]=y^x,i[a+7]=b^w,h&&(i[a+8]=O^p,i[a+9]=_^m,i[a+10]=j^D,i[a+11]=M^U,i[a+12]=L^ne,i[a+13]=$^G,i[a+14]=x^Y,i[a+15]=w^H)}class jt{cv=se.slice();chunkCounter=0;blocksCompressed=0;block=new Uint8Array(z);blockWords=new Uint32Array(this.block.buffer);blockLen=0;stack=new Uint32Array(At*8);stackLen=0;aligned=new Uint32Array(Pt/4);parent=new Uint32Array(16);startFlag(){return this.blocksCompressed===0?xt:0}loadBlockWords(){if(!le){const t=this.block;for(let n=0;n<16;n++)this.blockWords[n]=t[n*4]|t[n*4+1]<<8|t[n*4+2]<<16|t[n*4+3]<<24}return this.blockWords}pushChunk(){let t=this.chunkCounter+1;const n=this.stack,r=this.parent,s=this.cv;for(;(t&1)===0;)this.stackLen--,r.set(n.subarray(this.stackLen*8,this.stackLen*8+8),0),r.set(s,8),X(se,0,r,0,0,z,Ie,s,0,!1),t=Math.floor(t/2);n.set(s,this.stackLen*8),this.stackLen++,s.set(se),this.chunkCounter++,this.blocksCompressed=0}update(t){let n=0;const r=t.length,s=le&&(t.byteOffset&3)===0?new Uint32Array(t.buffer,t.byteOffset,r>>>2):null;for(;n<r;){if(this.blockLen===z){const o=this.startFlag()|(this.blocksCompressed===15?$e:0);X(this.cv,0,this.loadBlockWords(),0,this.chunkCounter,z,o,this.cv,0,!1),this.blockLen=0,++this.blocksCompressed===16&&this.pushChunk()}if(this.blockLen===0&&this.blocksCompressed<15){const o=Math.min(15-this.blocksCompressed,Math.floor((r-n-1)/z));if(o>0){let i,a;if(s!==null&&(n&3)===0)i=s,a=n>>>2;else{const h=o*z,p=new Uint8Array(this.aligned.buffer,0,h);if(p.set(t.subarray(n,n+h)),!le)for(let m=0;m<h>>>2;m++)this.aligned[m]=p[m*4]|p[m*4+1]<<8|p[m*4+2]<<16|p[m*4+3]<<24;i=this.aligned,a=0}for(let h=0;h<o;h++)X(this.cv,0,i,a+h*16,this.chunkCounter,z,this.startFlag(),this.cv,0,!1),this.blocksCompressed++;n+=o*z;continue}}const c=Math.min(z-this.blockLen,r-n);this.block.set(t.subarray(n,n+c),this.blockLen),this.blockLen+=c,n+=c}}digest(t=Et){this.block.fill(0,this.blockLen);const n=new Uint32Array(this.loadBlockWords());let r=this.cv.slice(),s=this.chunkCounter,c=this.blockLen,o=this.startFlag()|$e;const i=new Uint32Array(8);for(let p=this.stackLen-1;p>=0;p--)X(r,0,n,0,s,c,o,i,0,!1),n.set(this.stack.subarray(p*8,p*8+8),0),n.set(i,8),r=se.slice(),s=0,c=z,o=Ie;const a=new Uint8Array(t),h=new Uint32Array(16);for(let p=0,m=0;m<t;p++){X(r,0,n,0,p,c,o|wt,h,0,!0);for(let D=0;D<16&&m<t;D++)for(let U=0;U<32&&m<t;U+=8)a[m++]=h[D]>>>U&255}return a}}function kt(e){const t=new jt;return t.update(e),Array.from(t.digest(),n=>n.toString(16).padStart(2,"0")).join("")}const Se=new TextEncoder;class De extends Error{name="TrustedPluginModuleRefusalV1"}function ue(e,t){const n=Se.encode(e),r=Se.encode(t);for(let s=0;s<Math.min(n.length,r.length);s++)if(n[s]!==r[s])return n[s]-r[s];return n.length-r.length}function Tt(e){return{pluginId:e.pluginId,packageId:e.packageId,version:e.version,componentSha256:e.componentSha256,descriptorByteSha256:e.descriptorByteSha256,receiptSha256:e.receiptSha256}}async function ve(e){const t=new Uint8Array(await crypto.subtle.digest("SHA-256",e));return Array.from(t,n=>n.toString(16).padStart(2,"0")).join("")}async function _t(e,t){return t.byteLength===e.byteLength&&await ve(t)===e.sha256&&kt(t)===e.blake3}function Mt(e){return ve(e)}const C=he.$defs,te=C.TrustedPluginModuleBundleV1.properties,ge=C.TrustedPluginModuleIndexEntryV1.properties,Dt=te.schema.const,Re=C.TrustedPluginModuleIndexV1.properties.schema.const,Ce=C.TrustedPluginModuleIndexEntryV1.properties.bundleByteLength.maximum,vt=C.TrustedPluginModuleFileV1.properties.byteLength.maximum,Rt=C.TrustedPluginModuleIndexV1.properties.modules.maxItems,Ct="🔣️.json",Nt="🛂️.descriptor.semio",Ut=Lt,qt=C.PluginModuleIdentityV1.maxLength,Vt=C.TrustedPluginModulePathV1.maxLength,Bt=new RegExp(C.TrustedPluginModulePathV1.pattern,"u"),zt=te.moduleDirectory.maxLength,Ft=new RegExp(te.moduleDirectory.pattern,"u"),Kt=new RegExp(C.PluginModuleDigestV1.pattern,"u"),Wt=te.files.minItems,Gt=te.files.maxItems,pe=ge.dependencies.items,Yt=ge.dependencies.maxItems,Ht=new RegExp(pe.properties.version.pattern,"u"),Xt=ge.dialectArtifactKinds.maxItems,Jt=C.TrustedPluginModuleBundleV1.required,Zt=C.TrustedPluginModuleFileV1.required,Qt=C.TrustedPluginModuleIndexV1.required,en=C.TrustedPluginModuleIndexEntryV1.required,E=e=>{throw new De(`trusted plugin module ${e}`)},Ne=new TextEncoder;function J(e,t,n=[]){if(e===null||typeof e!="object"||Array.isArray(e))return E("record is not an object");const r=e;return!t.every(s=>Object.hasOwn(r,s))||Object.keys(r).some(s=>!t.includes(s)&&!n.includes(s))?E("record fields differ from the schema"):r}function W(e){return typeof e=="string"&&e.length>0&&Ne.encode(e).length<=qt&&e.trim()===e}function Ue(e){if(!W(e)||!e.startsWith("semio:"))return!1;const t=e.slice(6);return t.length>0&&!t.startsWith("-")&&!t.endsWith("-")&&!t.includes("--")&&/^[a-z0-9-]+$/u.test(t)}const K=e=>typeof e=="string"&&Kt.test(e),qe=(e,t)=>typeof e=="number"&&Number.isSafeInteger(e)&&e>=1&&e<=t;function ae(e){return typeof e=="string"&&[...e].length<=Vt&&Bt.test(e)}function tn(e){const t=J(e,Zt);return!ae(t.path)||!qe(t.byteLength,vt)||!K(t.sha256)||!K(t.blake3)?E("file record is invalid"):Object.freeze({path:t.path,byteLength:t.byteLength,sha256:t.sha256,blake3:t.blake3})}function nn(e,t){const n=J(e,Jt);if(n.schema!==Dt||!W(n.pluginId)||!Ue(n.packageId)||!W(n.version)||!K(n.sourceComponentSha256)||!K(n.sourceDescriptorByteSha256))return E("identity or schema is invalid");if(typeof n.moduleDirectory!="string"||[...n.moduleDirectory].length>zt||!Ft.test(n.moduleDirectory)||!ae(n.entry))return E("directory or entry is not a canonical path");if(!Array.isArray(n.files)||n.files.length<Wt||n.files.length>Gt)return E("file count is out of bounds");const r=n.files.map(tn),s=`${n.moduleDirectory}/`,c=`${$t}/`;if(r.some(i=>!i.path.startsWith(s)&&!i.path.startsWith(c)))return E("file lies outside its module directory and the vendor root");if(r.some((i,a)=>a>0&&ue(r[a-1].path,i.path)>=0))return E("files are not in strictly ascending byte order");const o=i=>r.find(a=>a.path===`${s}${i}`);return n.entry!==`${s}${be}`||!o(be)||!o(Ct)?E("entry or JSON descriptor is missing"):o(Nt)?.sha256!==n.sourceDescriptorByteSha256?E("packed descriptor is not the package's own descriptor"):o(Ut)?.sha256!==t.receiptSha256?E("component receipt is not the package's own receipt"):n.pluginId!==t.pluginId||n.packageId!==t.packageId||n.version!==t.version||n.sourceComponentSha256!==t.componentSha256||n.sourceDescriptorByteSha256!==t.descriptorByteSha256?E("was not derived from its package"):Object.freeze({schema:n.schema,pluginId:n.pluginId,packageId:n.packageId,version:n.version,sourceComponentSha256:n.sourceComponentSha256,sourceDescriptorByteSha256:n.sourceDescriptorByteSha256,moduleDirectory:n.moduleDirectory,entry:n.entry,files:Object.freeze(r)})}function rn(e){const t={schema:e.schema,pluginId:e.pluginId,packageId:e.packageId,version:e.version,sourceComponentSha256:e.sourceComponentSha256,sourceDescriptorByteSha256:e.sourceDescriptorByteSha256,moduleDirectory:e.moduleDirectory,entry:e.entry,files:e.files.map(n=>({path:n.path,byteLength:n.byteLength,sha256:n.sha256,blake3:n.blake3}))};return Ne.encode(`${JSON.stringify(t)}
+`)}function sn(e,t){if(e.byteLength===0||e.byteLength>Ce)return E("manifest exceeds its bound");let n;try{n=JSON.parse(new TextDecoder("utf-8",{fatal:!0}).decode(e))}catch{return E("manifest is not UTF-8 JSON")}const r=nn(n,t),s=rn(r);return s.byteLength!==e.byteLength||s.some((c,o)=>c!==e[o])?E("manifest is not canonical"):r}function on(e){const t=J(e,Qt);if(t.schema!==Re||!K(t.generationId)||!Array.isArray(t.modules)||t.modules.length>Rt)return E("index shape is invalid");const n=t.modules.map(r=>{const s=J(r,en,["tags"]);let c;if(Object.hasOwn(s,"tags")){if(!ot(s.tags))return E("index entry tags are invalid");c=Object.freeze([...s.tags])}if(!Array.isArray(s.dependencies)||s.dependencies.length>Yt)return E("index dependencies are invalid");const o=new Set,i=s.dependencies.map(h=>{const{pluginId:p,version:m}=J(h,pe.required);return!W(p)||typeof m!="string"||m.length>pe.properties.version.maxLength||!Ht.test(m)||!Ye(m.slice(1),m)||o.has(p)?E("index dependency is invalid"):(o.add(p),Object.freeze({pluginId:p,version:m}))}),a=s.dialectArtifactKinds;return!W(s.pluginId)||!Ue(s.packageId)||!W(s.version)||!K(s.componentSha256)||!K(s.descriptorByteSha256)||!K(s.receiptSha256)||!K(s.bundleSha256)||!qe(s.bundleByteLength,Ce)||!ae(s.entry)||!Array.isArray(a)||a.length>Xt||!a.every(W)||a.some((h,p)=>p>0&&ue(a[p-1],h)>=0)||s.extendsPluginId!==null&&(!W(s.extendsPluginId)||!o.has(s.extendsPluginId))?E("index entry is invalid"):Object.freeze({pluginId:s.pluginId,packageId:s.packageId,version:s.version,componentSha256:s.componentSha256,descriptorByteSha256:s.descriptorByteSha256,receiptSha256:s.receiptSha256,dependencies:Object.freeze(i),...c===void 0?{}:{tags:c},dialectArtifactKinds:Object.freeze([...a]),extendsPluginId:s.extendsPluginId,bundleSha256:s.bundleSha256,bundleByteLength:s.bundleByteLength,entry:s.entry})});return n.some((r,s)=>s>0&&ue(n[s-1].pluginId,r.pluginId)>=0)?E("index is not in strictly ascending plugin order"):Object.freeze({schema:t.schema,generationId:t.generationId,modules:Object.freeze(n)})}const me=e=>{throw new De(`plugin store ${e}`)};function an(e,t){if(e===null||typeof e!="object"||Array.isArray(e))return me("record requires an object");const n=e;return Object.keys(n).length!==t.length||t.some(r=>!Object.hasOwn(n,r))?me("record fields differ from its schema"):n}const cn=e=>typeof e=="string"&&/^[0-9a-f]{64}$/u.test(e),Le=ee.$defs.PluginModuleStoreRecordV1.properties.schema.const,ln=ee.$defs.PluginModuleStoreRecordV1.required,dn=ee.$defs.PluginModuleStoreRecordV1.properties.installedAtMs.maximum;function un(e){const t=an(e,ln);if(t.schema!==Le||!cn(t.generationId)||typeof t.installedAtMs!="number"||!Number.isSafeInteger(t.installedAtMs)||t.installedAtMs<0||t.installedAtMs>dn)return me("store record is invalid");const n=on({schema:Re,generationId:t.generationId,modules:[t.entry]});return Object.freeze({schema:Le,generationId:t.generationId,entry:n.modules[0],installedAtMs:t.installedAtMs})}const xe=/^[0-9a-f]{64}$/u;function Ve(e){const t=`${e}${Z.storeRoot}`;return Object.freeze({recordPrefix:`${t}/record/`,manifestPrefix:`${t}/manifest/`,blobPrefix:`${t}/blob/`,record:(n,r)=>`${t}/record/${n}/${r}`,manifest:n=>`${t}/manifest/${n}`,blob:n=>`${t}/blob/${n}`})}function pn(e){const t=`${Z.serveRoute}/`;if(!e.startsWith(t))return null;const n=e.slice(t.length).split("/");if(n.length<3)return null;const[r,s,...c]=n;let o;try{o=c.map(i=>decodeURIComponent(i)).join("/")}catch{return null}return!xe.test(r)||!xe.test(s)||c.some(i=>i.length===0)||!ae(o)?null:Object.freeze({generationId:r,bundleSha256:s,path:o})}function mn(e){const t=e.slice(e.lastIndexOf(".")+1);return t==="js"||t==="mjs"?"text/javascript; charset=utf-8":t==="wasm"?"application/wasm":t==="json"?"application/json":"application/octet-stream"}async function fe(e){return e===void 0?null:new Uint8Array(await e.arrayBuffer())}async function fn(e,t,n){const r=Ve(t),s=await fe(await e.match(r.manifest(n.entry.bundleSha256)));if(s===null||await Mt(s)!==n.entry.bundleSha256)return null;let c;try{c=sn(s,Tt(n.entry))}catch{return null}const o=[];for(const i of c.files)await e.match(r.blob(i.sha256))===void 0&&o.push(i);return Object.freeze({bundle:c,missing:Object.freeze(o)})}async function hn(e,t,n){const r=pn(n);if(r===null)return{status:404,problem:"plugin-module-store.not-a-module-path"};const s=Ve(t),c=s.record(r.generationId,r.bundleSha256),o=await fe(await e.match(c));if(o===null)return{status:404,problem:"plugin-module-store.missing"};const i=async(...D)=>{for(const U of[c,...D])await e.delete(U);return{status:404,problem:"plugin-module-store.corrupt"}};let a;try{a=un(JSON.parse(new TextDecoder("utf-8",{fatal:!0}).decode(o)))}catch{return i()}if(a.generationId!==r.generationId||a.entry.bundleSha256!==r.bundleSha256)return i();const h=await fn(e,t,a);if(h===null)return i(s.manifest(r.bundleSha256));const p=h.bundle.files.find(D=>D.path===r.path);if(p===void 0)return{status:404,problem:"plugin-module-store.missing"};const m=await fe(await e.match(s.blob(p.sha256)));return m===null?i():await _t(p,m)?{status:200,body:m,contentType:mn(p.path)}:i(s.blob(p.sha256))}const gn=Fe,V=globalThis;V.addEventListener("install",e=>{const t=e,n=t.addRoutes&&V.URLPattern?t.addRoutes([{condition:{urlPattern:new V.URLPattern({pathname:`${Z.serveRoute}/*`})},source:"fetch-event"},{condition:{urlPattern:new V.URLPattern({pathname:"/*"})},source:"network"}]).catch(()=>{}):Promise.resolve();t.waitUntil(n)});V.addEventListener("message",e=>{const t=e;t.data===gn&&t.ports[0]?.postMessage(!0)});V.addEventListener("activate",e=>{e.waitUntil(V.clients.claim())});V.addEventListener("fetch",e=>{const t=e,n=new URL(t.request.url);n.origin!==V.location.origin||!n.pathname.startsWith(`${Z.serveRoute}/`)||t.request.method!=="GET"||t.respondWith((async()=>{const r=await hn(await V.caches.open(Z.name),V.location.origin,n.pathname);return r.status===200?new Response(r.body,{status:200,headers:{"content-type":r.contentType,"content-length":String(r.body.byteLength),"cache-control":"no-store"}}):new Response(JSON.stringify({error:r.problem}),{status:404,headers:{"content-type":"application/json","cache-control":"no-store"}})})())});

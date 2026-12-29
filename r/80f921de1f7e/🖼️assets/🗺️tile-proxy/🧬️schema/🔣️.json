@@ -1,0 +1,152 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:semio:framework:assets:tile-proxy:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "route",
+    "upstream",
+    "cache",
+    "userAgent"
+  ],
+  "properties": {
+    "kind": {
+      "const": "tile-proxy"
+    },
+    "route": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 1024,
+      "pattern": "^(?!.*(?:^|/)\\.{1,2}(?:/|$))/[^?#%\\\\\\s]+$"
+    },
+    "upstream": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 4096,
+      "pattern": "^https?://[^\\s]+$"
+    },
+    "cache": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?![\\\\/])(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\:?#%\\x00-\\x1f]+$"
+    },
+    "userAgent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[\\x20-\\x7e]+$"
+    },
+    "maxZoom": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 30
+    },
+    "staticDelivery": {
+      "enum": ["copy", "direct"]
+    }
+  },
+  "if": {
+    "required": ["staticDelivery"],
+    "properties": { "staticDelivery": { "const": "direct" } }
+  },
+  "then": {
+    "properties": { "upstream": { "type": "string", "pattern": "^https://(?:(?=[^\\s]*\\{z\\})(?=[^\\s]*\\{x\\})(?=[^\\s]*\\{y\\})[^\\s]+|[^\\s{}]+)$" } }
+  },
+  "definitions": {
+    "DirectTileTemplateV1": {
+      "type": "string",
+      "maxLength": 4096,
+      "pattern": "^https://(?=[^\\s]*\\{z\\})(?=[^\\s]*\\{x\\})(?=[^\\s]*\\{y\\})[^\\s]+$"
+    },
+    "DirectRoutesV1": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["upstream", "maxZoom"],
+        "properties": {
+          "upstream": { "type": "string", "maxLength": 4096, "pattern": "^https://[^\\s]+$" },
+          "maxZoom": { "type": "integer", "minimum": 0, "maximum": 30 }
+        }
+      }
+    },
+    "TileProxyTransportLimitsV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tileBytes",
+        "templateBytes",
+        "requestMs",
+        "templateTtlMs",
+        "zoomCeiling",
+        "missTtlMs",
+        "errorTtlMs",
+        "negativeEntries",
+        "retryAfterMs",
+        "upstreamConcurrency",
+        "upstreamQueue"
+      ],
+      "properties": {
+        "tileBytes": {
+          "type": "integer",
+          "const": 2097152
+        },
+        "templateBytes": {
+          "type": "integer",
+          "const": 262144
+        },
+        "requestMs": {
+          "type": "integer",
+          "const": 30000
+        },
+        "templateTtlMs": {
+          "type": "integer",
+          "const": 604800000
+        },
+        "zoomCeiling": {
+          "type": "integer",
+          "const": 30
+        },
+        "missTtlMs": {
+          "type": "integer",
+          "const": 60000
+        },
+        "errorTtlMs": {
+          "type": "integer",
+          "const": 5000
+        },
+        "negativeEntries": {
+          "type": "integer",
+          "const": 4096
+        },
+        "retryAfterMs": {
+          "type": "integer",
+          "const": 300000
+        },
+        "upstreamConcurrency": {
+          "type": "integer",
+          "const": 6
+        },
+        "upstreamQueue": {
+          "type": "integer",
+          "const": 1024
+        }
+      },
+      "default": {
+        "tileBytes": 2097152,
+        "templateBytes": 262144,
+        "requestMs": 30000,
+        "templateTtlMs": 604800000,
+        "zoomCeiling": 30,
+        "missTtlMs": 60000,
+        "errorTtlMs": 5000,
+        "negativeEntries": 4096,
+        "retryAfterMs": 300000,
+        "upstreamConcurrency": 6,
+        "upstreamQueue": 1024
+      }
+    }
+  }
+}

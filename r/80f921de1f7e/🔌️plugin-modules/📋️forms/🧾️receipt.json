@@ -1,0 +1,13 @@
+{
+  "schema": "semio.plugin.component-receipt/v1",
+  "pluginId": "forms",
+  "packageId": "semio:forms",
+  "profile": "release",
+  "target": "wasm32-wasip2",
+  "wasmSha256": "7d20d153b657bc978ed4be466e712720e81adef064e91cb8644d1451f9dc6234",
+  "wasmBytes": 143098277,
+  "semanticDescriptorSha256": "50101b185b6fe33ff3237dc837963b92ec0a0d8bdd575219d2d2e11b69ed506f",
+  "toolchain": "rustc 1.99.0-nightly (9f36de775bc636c8e88c31a173c2bcb6995956a0)",
+  "sourceTreeDigest": "068db5e488818504db0fd1ea8ce6a2029d76f824f2f16260b1c6e70577dd7743",
+  "provenanceSha256": "9c3d9d905beeabef76c7b22817981f60964c35fe29afbda28a8dbab3897110fa"
+}
